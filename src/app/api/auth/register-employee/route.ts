@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  cleanupOrphanedUserByEmail,
   discardArchivedAccount,
   findActiveArchiveByEmail,
   RecoveryHttpError,
@@ -44,12 +45,43 @@ export async function POST(req: NextRequest) {
       collegeCode?: string;
       recoveryAction?: "restore" | "start_fresh";
       archiveId?: string;
+      discardOnly?: boolean;
     };
+
+    const email =
+      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const admin = createSupabaseAdminClient();
+
+    if (
+      body?.recoveryAction === "start_fresh" &&
+      body?.archiveId &&
+      body?.discardOnly === true &&
+      email
+    ) {
+      try {
+        await discardArchivedAccount(admin, {
+          archiveId: body.archiveId,
+          email,
+          actorUserId: null,
+        });
+      } catch (err) {
+        if (!(err instanceof RecoveryHttpError && err.status === 409)) {
+          throw err;
+        }
+      }
+      await cleanupOrphanedUserByEmail(admin, email);
+      return NextResponse.json(
+        {
+          discarded: true,
+          message:
+            "Previous archived data discarded. You can now start a fresh registration.",
+        },
+        { status: 200 }
+      );
+    }
 
     const fullName =
       typeof body?.fullName === "string" ? body.fullName.trim() : "";
-    const email =
-      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body?.password === "string" ? body.password : "";
     const collegeCode =
       typeof body?.collegeCode === "string"
@@ -65,8 +97,6 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-
-    const admin = createSupabaseAdminClient();
 
     // Verify College ID exists
     const { data: college, error: colErr } = await admin
@@ -107,6 +137,18 @@ export async function POST(req: NextRequest) {
           { status: 200 }
         );
       }
+    }
+
+    // Clean up any orphaned/unassigned Auth/Profile user from prior deleted/incomplete registration
+    const existingState = await cleanupOrphanedUserByEmail(admin, email);
+    if (existingState === "active_member" || existingState === "protected") {
+      return NextResponse.json(
+        {
+          error:
+            "An account with this email already exists. Please sign in instead.",
+        },
+        { status: 409 }
+      );
     }
 
     // Create personal Supabase Auth account for the employee

@@ -44,6 +44,7 @@ function RegisterFormContent() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const submitRegistration = async (recovery?: {
@@ -104,6 +105,7 @@ function RegisterFormContent() {
     if (loading) return;
     setLoading(true);
     setError(null);
+    setInfoMsg(null);
     setSuccessMsg(null);
 
     try {
@@ -119,7 +121,43 @@ function RegisterFormContent() {
     if (loading || !archivedAccount) return;
     setLoading(true);
     setError(null);
+    setInfoMsg(null);
     try {
+      if (action === "start_fresh") {
+        const endpoint =
+          mode === "head"
+            ? "/api/auth/register-college"
+            : "/api/auth/register-employee";
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email,
+            recoveryAction: "start_fresh",
+            archiveId: archivedAccount.archiveId,
+            discardOnly: true,
+          }),
+        });
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+          message?: string;
+        } | null;
+        if (!res.ok) {
+          throw new Error(data?.error || "Unable to discard previous data.");
+        }
+        setArchivedAccount(null);
+        setFullName("");
+        setEmail("");
+        setPassword("");
+        setCollegeName("");
+        setCollegeCode("");
+        setInfoMsg(
+          data?.message ||
+            "Previous archived data discarded. You can now start a fresh registration."
+        );
+        return;
+      }
+
       await submitRegistration({
         recoveryAction: action,
         archiveId: archivedAccount.archiveId,
@@ -208,6 +246,16 @@ function RegisterFormContent() {
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {infoMsg && (
+          <div
+            role="status"
+            className="mt-4 flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-xs text-blue-900"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+            <span>{infoMsg}</span>
           </div>
         )}
 

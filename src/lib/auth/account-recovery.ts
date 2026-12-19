@@ -412,12 +412,94 @@ export async function restoreArchivedAccount(
   };
 }
 
+export async function cleanupOrphanedUserByEmail(
+  admin: AdminClient,
+  email: string
+): Promise<"none" | "cleaned_orphan" | "active_member" | "protected"> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return "none";
+
+  try {
+    const profClient = admin.from("profiles");
+    if (typeof profClient?.select === "function") {
+      const { data: profiles } = await profClient
+        .select("id, email, is_super_admin")
+        .ilike("email", normalized)
+        .limit(5);
+
+      const profList = (profiles ?? []) as Array<{
+        id: string;
+        email: string;
+        is_super_admin?: boolean;
+      }>;
+
+      for (const prof of profList) {
+        if (prof.is_super_admin) {
+          return "protected";
+        }
+        const { data: mems } = await admin
+          .from("college_memberships")
+          .select("id")
+          .eq("user_id", prof.id)
+          .limit(1);
+
+        if (Array.isArray(mems) && mems.length > 0) {
+          return "active_member";
+        }
+
+        // Orphaned/unassigned user with 0 college memberships: safe to remove
+        await admin.from("analysis_cases").delete().eq("created_by", prof.id);
+        await admin.from("analysis_batches").delete().eq("created_by", prof.id);
+        await admin.from("usage_activity").delete().eq("user_id", prof.id);
+        await admin.from("login_activity").delete().eq("user_id", prof.id);
+        await admin.from("profiles").delete().eq("id", prof.id);
+        if (admin?.auth?.admin?.deleteUser) {
+          await admin.auth.admin.deleteUser(prof.id);
+        }
+        return "cleaned_orphan";
+      }
+    }
+  } catch {
+    return "none";
+  }
+
+  // Fallback: check Supabase Auth listUsers if profile row was already deleted
+  if (typeof admin?.auth?.admin?.listUsers === "function") {
+    try {
+      const { data: listData } = await admin.auth.admin.listUsers({
+        page: 1,
+        perPage: 1000,
+      });
+      const authUser = (listData?.users ?? []).find(
+        (u: { id: string; email?: string }) =>
+          (u.email ?? "").toLowerCase() === normalized
+      );
+      if (authUser) {
+        const { data: mems } = await admin
+          .from("college_memberships")
+          .select("id")
+          .eq("user_id", authUser.id)
+          .limit(1);
+        if (Array.isArray(mems) && mems.length > 0) {
+          return "active_member";
+        }
+        await admin.auth.admin.deleteUser(authUser.id);
+        return "cleaned_orphan";
+      }
+    } catch {
+      // ignore listUsers fallback errors
+    }
+  }
+
+  return "none";
+}
+
 export async function discardArchivedAccount(
   admin: AdminClient,
   params: {
     archiveId: string;
     email: string;
-    actorUserId: string;
+    actorUserId?: string | null;
   }
 ): Promise<void> {
   // Atomic discard: prevents simultaneous restore + discard and enforces 30-day expiry
@@ -441,21 +523,23 @@ export async function discardArchivedAccount(
     );
   }
 
-  await admin
-    .from("deletion_audit_logs")
-    .insert({
-      admin_user_id: params.actorUserId,
-      admin_email: params.email,
-      target_user_id: params.actorUserId,
-      target_user_email: params.email,
-      target_user_role: archive.role,
-      target_college_id: archive.college_id,
-      target_college_name: archive.college_name,
-      target_college_code: archive.college_code,
-      operation: "discard_archived_account",
-      status: "completed",
-      affected_counts: {},
-      cleanup_state: {},
-    })
-    .catch(() => {});
+  if (params.actorUserId) {
+    await admin
+      .from("deletion_audit_logs")
+      .insert({
+        admin_user_id: params.actorUserId,
+        admin_email: params.email,
+        target_user_id: params.actorUserId,
+        target_user_email: params.email,
+        target_user_role: archive.role,
+        target_college_id: archive.college_id,
+        target_college_name: archive.college_name,
+        target_college_code: archive.college_code,
+        operation: "discard_archived_account",
+        status: "completed",
+        affected_counts: {},
+        cleanup_state: {},
+      })
+      .catch(() => {});
+  }
 }
