@@ -246,4 +246,64 @@ describe("EvidenceIQ Decision & Evidence Engine", () => {
     expect(conflictRes.response.decision).toBe("insufficient_info");
     expect(conflictRes.response.evidence).toEqual(["D1", "D2", "D3"]);
   });
+
+  it("LIVE-CW-005: official corrected university transcript supersedes earlier transcript without superseding unrelated records", async () => {
+    const { NextRequest } = await import("next/server");
+    const { POST } = await import("@/app/api/context-war/route");
+
+    const livePayload = {
+      case_id: "LIVE-CW-005",
+      question: "Does Neha qualify for the Nexa drive?",
+      documents: [
+        {
+          id: "D1",
+          text: "Nexa drive policy (final): CGPA of at least 7.0 and zero active backlogs.",
+        },
+        {
+          id: "D2",
+          text: "Earlier official transcript, Neha: CGPA 6.5.",
+        },
+        {
+          id: "D3",
+          text: "Official corrected transcript from the university, Neha: CGPA 7.6. This correction replaces the earlier transcript.",
+        },
+        {
+          id: "D4",
+          text: "Exam cell official record, Neha: no active backlogs.",
+        },
+      ],
+    };
+
+    const res = await POST(
+      new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(livePayload),
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toEqual({
+      case_id: "LIVE-CW-005",
+      decision: "eligible",
+      evidence: ["D1", "D3", "D4"],
+    });
+
+    // Two conflicting official records WITHOUT an explicit correction remain insufficient_info
+    const conflictNoCorrection = analyzeCase({
+      case_id: "CONFLICT-NO-CORR",
+      question: "Does Neha qualify for the Nexa drive?",
+      documents: [
+        {
+          id: "D1",
+          text: "Nexa drive policy (final): CGPA of at least 7.0 and zero active backlogs.",
+        },
+        { id: "D2", text: "Official transcript, Neha: CGPA 6.5." },
+        { id: "D3", text: "Registrar record, Neha: CGPA 7.6." },
+        { id: "D4", text: "Exam cell official record, Neha: no active backlogs." },
+      ],
+    });
+    expect(conflictNoCorrection.response.decision).toBe("insufficient_info");
+    expect(conflictNoCorrection.response.evidence).toEqual(["D1", "D2", "D3"]);
+  });
 });

@@ -160,7 +160,7 @@ function classifyDocument(
     rawType === "correction" ||
     rawType === "amendment" ||
     rawType === "erratum" ||
-    /\b(official correction|corrigendum|erratum|amends|corrects|replaces record|updated official|supersedes)\b/i.test(
+    /\b(official\s+(?:corrected|updated|revised|amended)\s+(?:transcript|record|grade\s+sheet|marksheet|certificate)|official\s+correction|correction\s+(?:replaces|supersedes|amends|updates)|corrigendum|erratum|amends|corrects|replaces\s+(?:the\s+)?(?:earlier|previous|prior|old)\s+(?:official\s+)?(?:transcript|record)|replaces\s+record|updated\s+official|supersedes)\b/i.test(
       lower
     )
   ) {
@@ -200,7 +200,7 @@ function classifyDocument(
     rawType === "student_record" ||
     rawType === "transcript" ||
     rawType === "record" ||
-    /\b(official student|official transcript|official academic transcript|official student transcript|student record|academic transcript|registrar record|grade sheet|backlog record|attendance record|verified transcript|erp record|exam cell)\b/i.test(
+    /\b(official\s+(?:student|transcript|academic\s+transcript|student\s+transcript|university\s+transcript)|earlier\s+official\s+transcript|student\s+record|academic\s+transcript|registrar\s+record|grade\s+sheet|backlog\s+record|attendance\s+record|verified\s+transcript|erp\s+record|exam\s+cell)\b/i.test(
       lower
     )
   ) {
@@ -258,11 +258,27 @@ function extractCorrectionTargets(
     /(?:in place of|instead of)\s+(?:document|record|policy|draft)?\s*#?([A-Za-z0-9_-]+)/gi,
   ];
 
+  const stopWords = new Set([
+    "the",
+    "a",
+    "an",
+    "this",
+    "that",
+    "earlier",
+    "previous",
+    "prior",
+    "old",
+    "original",
+    "initial",
+  ]);
   for (const pattern of textPatterns) {
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(content)) !== null) {
       if (match[1]) {
-        targets.add(match[1].trim());
+        const token = match[1].trim();
+        if (!stopWords.has(token.toLowerCase())) {
+          targets.add(token);
+        }
       }
     }
   }

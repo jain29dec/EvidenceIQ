@@ -33,13 +33,16 @@ export function resolveAuthority(
   const byId = new Map<string, ProcessedDocument>(docs.map((d) => [d.id, d]));
 
   // Pass 1: Explicit corrections / supersession chains from official active documents
-  for (const doc of docs) {
+  for (let docIdx = 0; docIdx < docs.length; docIdx++) {
+    const doc = docs[docIdx];
     if (doc.authority !== "official" || doc.initialStatus === "outdated") {
       continue;
     }
+    let hasResolvedExplicitTarget = false;
     for (const targetId of doc.corrects) {
       const target = byId.get(targetId);
       if (target && target.id !== doc.id) {
+        hasResolvedExplicitTarget = true;
         target.effectiveStatus = "superseded";
         target.supersededBy = doc.id;
         target.exclusionReason = `Superseded by ${
@@ -47,6 +50,42 @@ export function resolveAuthority(
             ? "official correction"
             : "official policy"
         } ${doc.id}.`;
+      }
+    }
+
+    // Pass 1b: Semantic replacement when an official_correction explicitly states it replaces/supersedes
+    // an earlier transcript/record without citing a specific doc ID
+    if (
+      doc.docType === "official_correction" &&
+      !hasResolvedExplicitTarget &&
+      doc.facts.length > 0 &&
+      /\b(replaces|supersedes|corrects|amends|overrides)\s+(?:the\s+)?(?:earlier|previous|prior|old)\b/i.test(
+        doc.content
+      )
+    ) {
+      const correctionFactKeys = new Set(doc.facts.map((f) => f.key));
+      for (let targetIdx = 0; targetIdx < docs.length; targetIdx++) {
+        const target = docs[targetIdx];
+        if (
+          target.id === doc.id ||
+          target.docType !== "student_record" ||
+          target.effectiveStatus !== "active"
+        ) {
+          continue;
+        }
+        const sharesFactKey = target.facts.some((f) =>
+          correctionFactKeys.has(f.key)
+        );
+        if (!sharesFactKey) continue;
+
+        const isMarkedEarlier = /\b(earlier|previous|prior|old)\b/i.test(
+          `${target.title} ${target.content}`
+        );
+        if (isMarkedEarlier || targetIdx < docIdx) {
+          target.effectiveStatus = "superseded";
+          target.supersededBy = doc.id;
+          target.exclusionReason = `Superseded by official correction ${doc.id}.`;
+        }
       }
     }
   }
