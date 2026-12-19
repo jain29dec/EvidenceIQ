@@ -1,0 +1,38 @@
+{
+  "name": "evidenceiq",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3002",
+    "dev:public": "next dev -p 3002",
+    "dev:admin": "npm --prefix apps/platform-admin run dev",
+    "dev:all": "node scripts/dev-all.mjs",
+    "build": "next build",
+    "build:public": "next build",
+    "build:admin": "npm --prefix apps/platform-admin run build",
+    "start": "next start -p 3002",
+    "start:public": "next start -p 3002",
+    "start:admin": "npm --prefix apps/platform-admin run start",
+    "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.1",
+    "lucide-react": "^0.469.0",
+    "next": "^15.1.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

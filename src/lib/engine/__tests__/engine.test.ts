@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+import { analyzeCase } from "../analyzer";
+import { validateContextWarResponse } from "../response-validator";
+import { TEST_SCENARIOS } from "../../test-cases";
+
+describe("EvidenceIQ Decision & Evidence Engine", () => {
+  it("passes the Critical Demo Case (Nexa) with exact decision and minimal evidence", () => {
+    const demo = TEST_SCENARIOS.find((s) => s.id === "demo-nexa")!;
+    const { response } = analyzeCase({
+      case_id: demo.case_id,
+      question: demo.question,
+      documents: demo.documents,
+    });
+
+    expect(response.decision).toBe("eligible");
+    expect(new Set(response.evidence)).toEqual(new Set(["D1", "D3", "D5"]));
+    expect(response.evidence).toHaveLength(3);
+  });
+
+  for (const scenario of TEST_SCENARIOS) {
+    it(`handles scenario: ${scenario.name}`, () => {
+      const { response } = analyzeCase({
+        case_id: scenario.case_id,
+        question: scenario.question,
+        documents: scenario.documents,
+      });
+
+      expect(response.decision).toBe(scenario.expectedDecision);
+      expect(new Set(response.evidence)).toEqual(
+        new Set(scenario.expectedEvidence)
+      );
+      expect(response.evidence.length).toBeGreaterThanOrEqual(1);
+      expect(response.evidence.length).toBeLessThanOrEqual(5);
+    });
+  }
+
+  it("handles 30-document noisy payload while selecting only minimal sufficient evidence", () => {
+    const demo = TEST_SCENARIOS[0];
+    const noiseDocs = Array.from({ length: 25 }, (_, i) => ({
+      id: `N${i + 1}`,
+      title: `Unrelated Campus Memo ${i + 1}`,
+      doc_type: "general_notice",
+      authority: "official",
+      status: "active",
+      content: `General campus memo #${i + 1} regarding hostel maintenance and bus schedules.`,
+    }));
+
+    const { response } = analyzeCase({
+      case_id: "CASE-30-DOCS",
+      question: demo.question,
+      documents: [...demo.documents, ...noiseDocs],
+    });
+
+    expect(response.decision).toBe("eligible");
+    expect(new Set(response.evidence)).toEqual(new Set(["D1", "D3", "D5"]));
+  });
+
+  it("validates response constraints: rejects unknown IDs, duplicate IDs, >5 IDs, and invalid decisions", () => {
+    const validIds = new Set(["D1", "D2", "D3", "D4", "D5", "D6"]);
+
+    expect(
+      validateContextWarResponse(
+        { decision: "eligible", evidence: ["D1", "D99"] },
+        validIds
+      ).valid
+    ).toBe(false);
+
+    expect(
+      validateContextWarResponse(
+        { decision: "eligible", evidence: ["D1", "D1"] },
+        validIds
+      ).valid
+    ).toBe(false);
+
+    expect(
+      validateContextWarResponse(
+        {
+          decision: "eligible",
+          evidence: ["D1", "D2", "D3", "D4", "D5", "D6"],
+        },
+        validIds
+      ).valid
+    ).toBe(false);
+
+    expect(
+      validateContextWarResponse(
+        {
+          decision: "maybe" as unknown as "eligible",
+          evidence: ["D1"],
+        },
+        validIds
+      ).valid
+    ).toBe(false);
+
+    const ok = validateContextWarResponse(
+      { decision: "eligible", evidence: ["D1", "D3", "D5"] },
+      validIds
+    );
+    expect(ok.valid).toBe(true);
+    if (ok.valid) {
+      expect(Object.keys(ok.response)).toEqual(["decision", "evidence"]);
+    }
+  });
+
+  it("handles official hackathon CW-001 sample via POST /api/context-war with case_id, official transcript, and senior message", async () => {
+    const { NextRequest } = await import("next/server");
+    const { POST } = await import("@/app/api/context-war/route");
+
+    const samplePayload = {
+      case_id: "CW-001",
+      question: "Does Asha qualify for the Nexa drive?",
+      documents: [
+        {
+          id: "D1",
+          text: "Nexa drive policy (final): CGPA of at least 7.0 and zero active backlogs.",
+        },
+        {
+          id: "D2",
+          text: "Nexa drive policy (draft): CGPA of at least 7.5.",
+        },
+        {
+          id: "D3",
+          text: "Official transcript, Asha: CGPA 7.2.",
+        },
+        {
+          id: "D4",
+          text: "Message from a senior: Nexa now needs a CGPA of 8.0.",
+        },
+        {
+          id: "D5",
+          text: "Exam cell record, Asha: no active backlogs.",
+        },
+      ],
+    };
+
+    const res = await POST(
+      new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(samplePayload),
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toEqual({
+      case_id: "CW-001",
+      decision: "eligible",
+      evidence: ["D1", "D3", "D5"],
+    });
+  });
+
+  it("handles 'Official transcript: CGPA 7.2.' and 'Senior message: ...' and rejects unverified transcript", () => {
+    const res = analyzeCase({
+      case_id: "CW-002",
+      question: "Does Asha qualify for the Nexa drive?",
+      documents: [
+        {
+          id: "D1",
+          text: "Nexa final policy: CGPA at least 7.0 and zero active backlogs.",
+        },
+        {
+          id: "D2",
+          text: "Nexa draft policy: CGPA at least 7.5.",
+        },
+        {
+          id: "D3",
+          text: "Official transcript: CGPA 7.2.",
+        },
+        {
+          id: "D4",
+          text: "Senior message: Nexa now needs CGPA 8.0.",
+        },
+        {
+          id: "D5",
+          text: "Exam cell record: no active backlogs.",
+        },
+      ],
+    });
+    expect(res.response.decision).toBe("eligible");
+    expect(res.response.evidence).toEqual(["D1", "D3", "D5"]);
+
+    // Unverified bare 'transcript' must NOT count as official student record
+    const unverified = analyzeCase({
+      case_id: "CW-003",
+      question: "Does student qualify for the Nexa drive?",
+      documents: [
+        {
+          id: "D1",
+          text: "Nexa final policy: CGPA at least 7.0 and zero active backlogs.",
+        },
+        {
+          id: "D2",
+          text: "Unverified transcript: CGPA 8.5 and 0 active backlogs.",
+        },
+      ],
+    });
+    expect(unverified.response.decision).toBe("insufficient_info");
+    expect(unverified.response.evidence.length).toBeGreaterThanOrEqual(1);
+    expect(unverified.response.evidence.length).toBeLessThanOrEqual(5);
+  });
+
+  it("Scenario E & F: includes official pending notice for missing info and policy + both records for equal-authority conflict", () => {
+    // Scenario E: missing info with official pending notice
+    const pendingRes = analyzeCase({
+      case_id: "EVAL-E",
+      question: "Does the student qualify for the Nexa placement drive?",
+      documents: [
+        {
+          id: "D1",
+          text: "Nexa final policy: CGPA at least 7.0 and zero active backlogs.",
+        },
+        { id: "D2", text: "Official transcript: CGPA 7.2." },
+        { id: "D3", text: "Official exam notice: backlog result is pending." },
+        { id: "D4", text: "General campus notice: Library hours extended." },
+      ],
+    });
+    expect(pendingRes.response.decision).toBe("insufficient_info");
+    expect(pendingRes.response.evidence).toEqual(["D1", "D3"]);
+
+    // Ordinary missing info without pending notice still cites only D1
+    const plainMissing = analyzeCase({
+      case_id: "EVAL-D",
+      question: "Does the student qualify for the Nexa placement drive?",
+      documents: [
+        {
+          id: "D1",
+          text: "Nexa final policy: CGPA at least 7.0 and zero active backlogs.",
+        },
+        { id: "D2", text: "Official transcript: CGPA 7.2." },
+      ],
+    });
+    expect(plainMissing.response.decision).toBe("insufficient_info");
+    expect(plainMissing.response.evidence).toEqual(["D1"]);
+
+    // Scenario F: equal-authority conflict cites active policy + both conflicting records
+    const conflictRes = analyzeCase({
+      case_id: "EVAL-F",
+      question: "Does the student qualify for the Nexa placement drive?",
+      documents: [
+        { id: "D1", text: "Nexa final policy: CGPA at least 7.0." },
+        { id: "D2", text: "Official transcript: CGPA 7.2." },
+        { id: "D3", text: "Registrar record: CGPA 6.8." },
+        { id: "D4", text: "Nexa draft policy: CGPA at least 7.5." },
+      ],
+    });
+    expect(conflictRes.response.decision).toBe("insufficient_info");
+    expect(conflictRes.response.evidence).toEqual(["D1", "D2", "D3"]);
+  });
+});
