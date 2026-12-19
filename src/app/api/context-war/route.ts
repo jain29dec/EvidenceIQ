@@ -60,11 +60,44 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (body.documents.some((doc) => !doc || typeof doc !== "object")) {
-      return NextResponse.json(
-        { error: "All entries in 'documents' must be valid objects." },
-        { status: 400 }
-      );
+    const seenIds = new Set<string>();
+    for (let i = 0; i < body.documents.length; i++) {
+      const rawDoc = body.documents[i] as Record<string, unknown> | null;
+      if (!rawDoc || typeof rawDoc !== "object" || Array.isArray(rawDoc)) {
+        return NextResponse.json(
+          { error: `Document at index ${i} must be a valid JSON object.` },
+          { status: 400 }
+        );
+      }
+
+      const rawId = rawDoc.id ?? rawDoc.doc_id ?? rawDoc.document_id;
+      if (typeof rawId !== "string" || rawId.trim().length === 0) {
+        return NextResponse.json(
+          {
+            error: `Document at index ${i} is missing a valid non-empty string 'id'.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const trimmedId = rawId.trim();
+      if (seenIds.has(trimmedId)) {
+        return NextResponse.json(
+          { error: `Duplicate document ID '${trimmedId}' is not allowed.` },
+          { status: 400 }
+        );
+      }
+      seenIds.add(trimmedId);
+
+      const rawText = rawDoc.content ?? rawDoc.text ?? rawDoc.body;
+      if (typeof rawText !== "string" || rawText.trim().length === 0) {
+        return NextResponse.json(
+          {
+            error: `Document '${trimmedId}' must include non-empty string text.`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const request: ContextWarRequest = {

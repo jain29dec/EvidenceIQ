@@ -178,6 +178,109 @@ describe("Security Hardening: Context War API Bounds & Contract", () => {
     const longQRes = await contextWarPost(longQuestionReq);
     expect(longQRes.status).toBe(400);
   });
+
+  it("rejects duplicate IDs, missing/blank/non-string IDs & text, and array document entries with HTTP 400", async () => {
+    const invalidPayloads: Array<{ label: string; documents: unknown[] }> = [
+      {
+        label: "duplicate IDs",
+        documents: [
+          { id: "D1", text: "Nexa final policy: CGPA at least 7.0." },
+          { id: "D1", text: "Official transcript: CGPA 7.5." },
+        ],
+      },
+      {
+        label: "trimmed duplicate IDs",
+        documents: [
+          { id: " D1 ", text: "Nexa final policy: CGPA at least 7.0." },
+          { id: "D1", text: "Official transcript: CGPA 7.5." },
+        ],
+      },
+      {
+        label: "missing ID",
+        documents: [{ text: "Nexa final policy: CGPA at least 7.0." }],
+      },
+      {
+        label: "blank ID",
+        documents: [{ id: "   ", text: "Nexa final policy: CGPA at least 7.0." }],
+      },
+      {
+        label: "non-string ID",
+        documents: [{ id: 101, text: "Nexa final policy: CGPA at least 7.0." }],
+      },
+      {
+        label: "missing text",
+        documents: [{ id: "D1" }],
+      },
+      {
+        label: "blank text",
+        documents: [{ id: "D1", text: "   " }],
+      },
+      {
+        label: "non-string text",
+        documents: [{ id: "D1", text: 12345 }],
+      },
+      {
+        label: "array document entry",
+        documents: [["D1", "Nexa final policy: CGPA at least 7.0."]],
+      },
+    ];
+
+    for (let i = 0; i < invalidPayloads.length; i++) {
+      const tc = invalidPayloads[i];
+      const req = new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": `10.0.1.${i + 1}`,
+        },
+        body: JSON.stringify({
+          case_id: `VAL-${i + 1}`,
+          question: "Does the student qualify?",
+          documents: tc.documents,
+        }),
+      });
+      const res = await contextWarPost(req);
+      expect(res.status, tc.label).toBe(400);
+      const body = (await res.json()) as { error?: string };
+      expect(typeof body.error, tc.label).toBe("string");
+      expect(body.error!.length, tc.label).toBeGreaterThan(0);
+    }
+
+    // Valid doc_id + body and document_id + text aliases remain supported
+    const aliasReq = new NextRequest("http://localhost:3002/api/context-war", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "10.0.1.99",
+      },
+      body: JSON.stringify({
+        case_id: "VAL-ALIAS",
+        question: "Does the student qualify for Nexa?",
+        documents: [
+          {
+            doc_id: "P1",
+            body: "Nexa final policy: CGPA at least 7.0 and zero active backlogs.",
+          },
+          {
+            document_id: "S1",
+            text: "Official transcript: CGPA 7.8 and 0 active backlogs.",
+          },
+        ],
+      }),
+    });
+    const aliasRes = await contextWarPost(aliasReq);
+    expect(aliasRes.status).toBe(200);
+    const aliasJson = (await aliasRes.json()) as {
+      case_id: string;
+      decision: string;
+      evidence: string[];
+    };
+    expect(aliasJson).toEqual({
+      case_id: "VAL-ALIAS",
+      decision: "eligible",
+      evidence: ["P1", "S1"],
+    });
+  });
 });
 
 describe("Security Hardening: Bulk Spreadsheet Parser Edge Cases", () => {
