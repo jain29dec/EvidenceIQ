@@ -57,7 +57,7 @@ The hackathon scoring formula (`40` points for decision + `120 × matching / (su
 
 ## 5. UI & Testing Prompts
 
-**Goal**: Build a clean, light-themed enterprise SaaS interface (`Evidence-Based Decisions. Zero Guesswork.`) with real-time `localStorage`-persisted history, a 9-scenario Test Lab that executes live `POST /api/context-war` calls and computes exact hackathon scores, and full Document/Evidence/Decision Intelligence views.
+**Goal**: Build a clean, light-themed enterprise SaaS interface (`Evidence-Based Decisions. Zero Guesswork.`) with Supabase-backed college analysis history (`GET /api/analysis-history` reading `analysis_cases`, `analysis_batches`, `bulk_analysis_jobs`, and `bulk_analysis_job_rows`, with `localStorage` retained only as a fallback for unauthenticated use), a 9-scenario Test Lab that executes live `POST /api/context-war` calls and computes exact hackathon scores, and full Document/Evidence/Decision Intelligence views.
 
 ---
 
@@ -155,20 +155,75 @@ The hackathon scoring formula (`40` points for decision + `120 × matching / (su
 
 ---
 
-## 12. Verification Summary (Automated Tests, Build & Live Evaluation)
+## 12. Verification Summary (Automated Tests, Builds & Deployment)
 
-### Automated Tests (`npx vitest run --testTimeout=30000`)
-- **18 / 18 Vitest test files passed (126 / 126 automated tests passed)**, including:
-  - `src/lib/engine/__tests__/engine.test.ts` (15 tests, covering official `CW-001`, Scenarios E & F, drafts, corrections, and 30-document cases)
-  - `src/lib/security/__tests__/security-hardening.test.ts` (7 tests, covering `/api/context-war` bounds & `{ case_id, decision, evidence }` contract)
-  - `src/lib/platform/__tests__/platform-integration.test.ts` (3 tests)
+### Latest Automated Tests (`npx vitest run --testTimeout=30000`, Verified at Application Commit `4a17be0`)
+*(Historical baseline counts earlier in this log—such as `12/12` in Section 4, `27/27` in Section 6, and `126/126` prior to post-launch hardening—have been superseded by the latest full suite below.)*
+
+- **18 / 18 Vitest test files passed (129 / 129 automated tests passed)**, including:
+  - `src/lib/engine/__tests__/engine.test.ts`: **17 / 17 passed** (covering official `CW-001`, `LIVE-CW-005`, Scenarios E & F, `SMOKE-BASE`, `SMOKE-CORR`, `SMOKE-30`, drafts, corrections, and 30-document cases)
+  - `src/lib/security/__tests__/security-hardening.test.ts`: **8 / 8 passed** (covering `/api/context-war` duplicate/malformed input rejection, bounds, `{ case_id, decision, evidence }` contract, RBAC, and spreadsheet edge cases)
+  - `src/lib/platform/__tests__/platform-integration.test.ts`: **3 / 3 passed**
   - Auth, RBAC, profile security, Placement Head deletion, bulk processing, and dynamic multi-condition test suites.
 
-### Production Build (`npm run build:public`)
-- **Passed with 0 errors** — **22 routes compiled** cleanly (Next.js 15.5.31).
+### Production Builds
+- **Main Application Production Build (`npm run build` at `4a17be0`)**: **Passed with 0 errors** — **22 routes compiled** cleanly (Next.js 15.5.31).
+- **Platform Admin Production Build (`npm --prefix apps/platform-admin run build` at `6b155b0`)**: **Passed with 0 errors** — **11 routes compiled** cleanly (zero `apps/platform-admin` files changed after `6b155b0`).
 
-### Live Unauthenticated API & Manual PowerShell Evaluation (`POST http://localhost:3002/api/context-war`)
-- **Public Access:** Verified without login, cookies, or session headers (`HTTP 200`).
-- **Official `CW-001` Sample:** Returned `{"case_id":"CW-001","decision":"eligible","evidence":["D1","D3","D5"]}`.
-- **Scenarios A–J (Manual PowerShell Suite):** **10 / 10 passed** with **100 / 100 average score** (`eligible`, CGPA `ineligible`, backlog `ineligible`, missing info, pending-notice `insufficient_info` `["D1","D3"]`, equal-authority conflict `insufficient_info` `["D1","D2","D3"]`, final-vs-draft, official correction, misleading senior message, and 30-document request returning only `["D1","D2","D3"]`).
-- **Scope Note:** All live endpoint checks above were performed locally on `http://localhost:3002` (and Platform Admin on `http://localhost:3001`); external internet deployment is not claimed.
+### Live Unauthenticated API & Production Smoke-Test Verification
+- **Local Unauthenticated API (`POST http://localhost:3002/api/context-war`)**:
+  - Verified without login, cookies, or session headers (`HTTP 200`).
+  - Official `CW-001` sample returned `{"case_id":"CW-001","decision":"eligible","evidence":["D1","D3","D5"]}`.
+  - Manual PowerShell Scenarios A–J passed **10 / 10** with a **100 / 100** aggregate score (including 30-document request returning only `["D1","D2","D3"]`).
+  - Post-fix examination cell check (`CHECK-3002`) returned `{"case_id":"CHECK-3002","decision":"eligible","evidence":["D1","D3","D5"]}`.
+- **Production Smoke Tests (`https://evidence-iq-iota.vercel.app/api/context-war`)**:
+  - **4 / 4 passed** against the deployed production application after application-code commit `4a17be0`:
+    1. **Baseline eligibility** (`eligible`, `["D1", "D3", "D5"]`)
+    2. **Official transcript correction** (`eligible`, `["D1", "D4", "D5"]`)
+    3. **30-document packet** (`eligible`, `["D1", "D3", "D5"]`)
+    4. **Duplicate ID rejection** (HTTP `400`)
+
+### Deployment History
+- **Production URL**: [https://evidence-iq-iota.vercel.app](https://evidence-iq-iota.vercel.app)
+- **Public Context War API URL**: `https://evidence-iq-iota.vercel.app/api/context-war`
+- **Commit `4a17be0`**: Latest application-code fix (`Fix examination cell record classification`).
+- **Commit `4df9668`**: Subsequent `README.md`-only documentation update (main Vercel deployment confirmed Ready at `4df9668`).
+- *Note: Automated Vitest and production smoke tests were verified on application-code commit `4a17be0` and were not re-run solely for the `README.md`-only commit `4df9668`.*
+
+---
+
+## 13. Post-Launch Engineering & Hackathon Hardening Iterations
+
+> *Note: The four subsections below are engineering and debugging summaries derived from repository commit history and test outputs, not verbatim historical user prompts.*
+
+### A. Account Recovery & Orphaned User Cleanup (`b5a04dd`)
+- **Problem Observed**: Re-registering an email after employee deletion or an incomplete registration triggered `"A user with this email address has already been registered"`, and clicking **Start Fresh** on the *"Previous Account Found"* screen immediately resubmitted stale form values instead of resetting.
+- **Root Cause**: Leftover `unassigned` Auth/Profile records with zero `college_memberships` blocked `admin.auth.admin.createUser()`, and **Start Fresh** lacked a `discardOnly` reset path.
+- **Engineering Change**: Added `cleanupOrphanedUserByEmail()` to safely remove orphaned `unassigned` users (never touching Super Admin or active/pending/suspended/rejected college members) and added `discardOnly: true` handling so **Start Fresh** atomically discards the 30-day archive and resets the registration form.
+- **Files Affected**: `src/lib/auth/account-recovery.ts`, `src/app/api/auth/register-college/route.ts`, `src/app/api/auth/register-employee/route.ts`, `src/app/register-college/page.tsx`.
+- **Regression Tests & Verification**: Full Vitest suite passed (`18 / 18` files, `126 / 126` tests); both main (`22` routes) and Platform Admin (`11` routes) production builds passed.
+- **Relevant Commit**: `b5a04dd`
+
+### B. Semantic Official Corrected Transcript Supersession (`a7f9f25`)
+- **Problem Observed**: Live hackathon case `LIVE-CW-005` (`"Official corrected transcript from the university, Neha: CGPA 7.6. This correction replaces the earlier transcript."`) returned `ineligible` (`["D1", "D2"]`) instead of `eligible` (`["D1", "D3", "D4"]`).
+- **Root Cause**: `classifyDocument()` did not match `"official corrected transcript"` / `"correction replaces"`, causing `D3` to fall through to `general_notice` (ignoring `CGPA 7.6`); additionally, `extractCorrectionTargets()` captured the stop-word `"the"` from `"replaces the earlier transcript"` into `doc.corrects`, and Pass 1 only resolved explicit IDs.
+- **Engineering Change**: Expanded `official_correction` and `student_record` classification patterns, filtered English stop-words in `extractCorrectionTargets()`, and added Pass 1b in `authority-resolver.ts` so explicit semantic replacement declarations supersede earlier `student_record` documents sharing the same fact key without affecting unrelated attributes or equal-authority conflicts lacking a correction.
+- **Files Affected**: `src/lib/engine/document-processor.ts`, `src/lib/engine/authority-resolver.ts`, `src/lib/engine/__tests__/engine.test.ts`.
+- **Regression Tests & Verification**: Added `LIVE-CW-005` and `CONFLICT-NO-CORR` regression tests (`16 / 16` engine tests, `18 / 18` files / `127 / 127` tests passed); both production builds passed; live `POST http://localhost:3002/api/context-war` verified returning `{"case_id":"LIVE-CW-005","decision":"eligible","evidence":["D1","D3","D4"]}`.
+- **Relevant Commit**: `a7f9f25`
+
+### C. Strict Context War API Request Validation (`6b155b0`)
+- **Problem Observed**: Requests with duplicate document IDs (e.g., `D1` twice) returned HTTP `200` (`insufficient_info`) due to silent `Map` overwrites, missing/blank IDs were silently replaced with synthetic `DOC_1` fallbacks, and non-string text caused runtime `TypeError`s.
+- **Root Cause**: `POST /api/context-war` only checked `!doc || typeof doc !== "object"` without validating plain objects, unique non-empty string IDs, or non-empty string text.
+- **Engineering Change**: Added per-document validation in `route.ts` before `analyzeCase()` to reject array/non-object entries, missing/blank/non-string IDs (`id`/`doc_id`/`document_id`), duplicate trimmed IDs, and missing/blank/non-string text (`content`/`text`/`body`) with HTTP `400`.
+- **Files Affected**: `src/app/api/context-war/route.ts`, `src/lib/security/__tests__/security-hardening.test.ts`.
+- **Regression Tests & Verification**: Added 9 invalid-payload assertions plus valid alias checks in `security-hardening.test.ts` (`8 / 8` passed); full Vitest suite passed (`18 / 18` files, `128 / 128` tests); both main (`22` routes) and Platform Admin (`11` routes) production builds passed.
+- **Relevant Commit**: `6b155b0`
+
+### D. Official Examination Cell Record Classification (`4a17be0`)
+- **Problem Observed**: Production smoke tests against `https://evidence-iq-iota.vercel.app/api/context-war` using `"Official examination cell record for Demo Student: zero active backlogs."` returned `insufficient_info` (`["D1"]`) across baseline, correction, and 30-document packets.
+- **Root Cause**: `classifyDocument()` Rule 4 recognized `"exam cell"` but not `"examination cell"` or `"official examination cell record"`, causing `D5` to fall through to `general_notice` so `zero active backlogs` was never extracted.
+- **Engineering Change**: Expanded Rule 4 in `classifyDocument()` to recognize `exam(?:ination)?\s+cell(?:\s+record)?` and `official\s+(?:examination|exam|academic|university|college)\s+(?:cell\s+)?record` while keeping Rule 1 `unsupported_claim` protection intact.
+- **Files Affected**: `src/lib/engine/document-processor.ts`, `src/lib/engine/__tests__/engine.test.ts`.
+- **Regression Tests & Verification**: Added `SMOKE-BASE`, `SMOKE-CORR`, and `SMOKE-30` regression tests (`17 / 17` engine tests passed); full Vitest suite passed (`18 / 18` files, `129 / 129` tests); main app production build (`22` routes) passed; local `http://localhost:3002/api/context-war` verified; and 4/4 production smoke tests passed against `https://evidence-iq-iota.vercel.app/api/context-war` after deployment of `4a17be0`.
+- **Relevant Commit**: `4a17be0`
