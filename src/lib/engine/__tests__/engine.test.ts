@@ -306,4 +306,121 @@ describe("EvidenceIQ Decision & Evidence Engine", () => {
     expect(conflictNoCorrection.response.decision).toBe("insufficient_info");
     expect(conflictNoCorrection.response.evidence).toEqual(["D1", "D2", "D3"]);
   });
+
+  it("Production smoke tests: recognizes official examination cell record in baseline, correction, and 30-doc packets", async () => {
+    const { NextRequest } = await import("next/server");
+    const { POST } = await import("@/app/api/context-war/route");
+
+    // 1. Baseline eligibility smoke test
+    const baselineRes = await POST(
+      new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          case_id: "SMOKE-BASE",
+          question: "Does Demo Student qualify for Nexa?",
+          documents: [
+            {
+              id: "D1",
+              text: "Nexa final placement policy: minimum CGPA 7.0 and zero active backlogs.",
+            },
+            {
+              id: "D3",
+              text: "Official university transcript for Demo Student: CGPA 8.2.",
+            },
+            {
+              id: "D5",
+              text: "Official examination cell record for Demo Student: zero active backlogs.",
+            },
+          ],
+        }),
+      })
+    );
+    expect(baselineRes.status).toBe(200);
+    expect(await baselineRes.json()).toEqual({
+      case_id: "SMOKE-BASE",
+      decision: "eligible",
+      evidence: ["D1", "D3", "D5"],
+    });
+
+    // 2. Official transcript correction smoke test
+    const correctionRes = await POST(
+      new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          case_id: "SMOKE-CORR",
+          question: "Does Demo Student qualify for Nexa?",
+          documents: [
+            {
+              id: "D1",
+              text: "Nexa final placement policy: minimum CGPA 7.0 and zero active backlogs.",
+            },
+            {
+              id: "D3",
+              text: "Earlier official university transcript for Demo Student: CGPA 6.5.",
+            },
+            {
+              id: "D4",
+              text: "Official corrected transcript for Demo Student: CGPA 7.6. This correction replaces the earlier transcript D3.",
+            },
+            {
+              id: "D5",
+              text: "Official examination cell record for Demo Student: zero active backlogs.",
+            },
+          ],
+        }),
+      })
+    );
+    expect(correctionRes.status).toBe(200);
+    expect(await correctionRes.json()).toEqual({
+      case_id: "SMOKE-CORR",
+      decision: "eligible",
+      evidence: ["D1", "D4", "D5"],
+    });
+
+    // 3. 30-document packet smoke test
+    const docs30 = [
+      {
+        id: "D1",
+        text: "Nexa final placement policy: minimum CGPA 7.0 and zero active backlogs.",
+      },
+      {
+        id: "D3",
+        text: "Official university transcript for Demo Student: CGPA 8.2.",
+      },
+      {
+        id: "D5",
+        text: "Official examination cell record for Demo Student: zero active backlogs.",
+      },
+      ...Array.from({ length: 27 }, (_, idx) => ({
+        id: `N${idx + 1}`,
+        text: `Library maintenance notice #${idx + 1}: Reading room timings updated for this week.`,
+      })),
+    ];
+    const packetRes = await POST(
+      new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          case_id: "SMOKE-30",
+          question: "Does Demo Student qualify for Nexa?",
+          documents: docs30,
+        }),
+      })
+    );
+    expect(packetRes.status).toBe(200);
+    const packetJson = (await packetRes.json()) as {
+      case_id: string;
+      decision: string;
+      evidence: string[];
+    };
+    expect(packetJson).toEqual({
+      case_id: "SMOKE-30",
+      decision: "eligible",
+      evidence: ["D1", "D3", "D5"],
+    });
+    expect(new Set(packetJson.evidence).size).toBe(packetJson.evidence.length);
+    expect(packetJson.evidence.length).toBeLessThanOrEqual(5);
+  });
 });

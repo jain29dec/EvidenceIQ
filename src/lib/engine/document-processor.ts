@@ -200,7 +200,7 @@ function classifyDocument(
     rawType === "student_record" ||
     rawType === "transcript" ||
     rawType === "record" ||
-    /\b(official\s+(?:student|transcript|academic\s+transcript|student\s+transcript|university\s+transcript)|earlier\s+official\s+transcript|student\s+record|academic\s+transcript|registrar\s+record|grade\s+sheet|backlog\s+record|attendance\s+record|verified\s+transcript|erp\s+record|exam\s+cell)\b/i.test(
+    /\b(official\s+(?:student|transcript|academic\s+transcript|student\s+transcript|university\s+transcript)|official\s+(?:examination|exam|academic|university|college)\s+(?:cell\s+)?record|earlier\s+official\s+transcript|student\s+record|academic\s+transcript|registrar\s+record|grade\s+sheet|backlog\s+record|attendance\s+record|verified\s+transcript|erp\s+record|exam(?:ination)?\s+cell(?:\s+record)?)\b/i.test(
       lower
     )
   ) {
