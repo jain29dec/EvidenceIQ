@@ -179,7 +179,7 @@ function classifyDocument(
     rawStatus === "draft" ||
     rawStatus === "outdated" ||
     rawStatus === "superseded" ||
-    /\b(draft policy|outdated draft|preliminary draft|proposed policy|superseded|deprecated|obsolete|old policy|previous version)\b/i.test(
+    /\b((?:draft|preliminary|proposed)(?:\s+(?:placement|drive|company|eligibility|campus|hr))?\s+policy|outdated draft|preliminary draft|superseded|deprecated|obsolete|old policy|previous version)\b/i.test(
       lower
     ) ||
     /policy\s*\(draft\)|\(draft\)/i.test(lower)

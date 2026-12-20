@@ -423,4 +423,50 @@ describe("EvidenceIQ Decision & Evidence Engine", () => {
     expect(new Set(packetJson.evidence).size).toBe(packetJson.evidence.length);
     expect(packetJson.evidence.length).toBeLessThanOrEqual(5);
   });
+
+  it("FINAL-RANDOM-04: draft placement policy is superseded by final placement policy", async () => {
+    const { NextRequest } = await import("next/server");
+    const { POST } = await import("@/app/api/context-war/route");
+
+    const res = await POST(
+      new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          case_id: "FINAL-RANDOM-04",
+          question: "Does Demo Student qualify?",
+          documents: [
+            {
+              id: "D1",
+              text: "Draft placement policy: minimum CGPA 8.0.",
+            },
+            {
+              id: "D2",
+              text: "Final placement policy: minimum CGPA 7.0 and zero active backlogs. This final policy replaces the draft.",
+            },
+            {
+              id: "D3",
+              text: "Official university transcript: Demo Student CGPA 7.5.",
+            },
+            {
+              id: "D4",
+              text: "Official examination cell record: zero active backlogs.",
+            },
+          ],
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      case_id: string;
+      decision: string;
+      evidence: string[];
+    };
+    expect(json).toEqual({
+      case_id: "FINAL-RANDOM-04",
+      decision: "eligible",
+      evidence: ["D2", "D3", "D4"],
+    });
+    expect(json.evidence).not.toContain("D1");
+  });
 });
