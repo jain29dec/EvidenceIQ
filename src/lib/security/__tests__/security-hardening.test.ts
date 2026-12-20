@@ -156,6 +156,7 @@ describe("Security Hardening: Context War API Bounds & Contract", () => {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.2" },
         body: JSON.stringify({
+          case_id: "CASE-TOO-MANY",
           question: "Eligible?",
           documents: docs,
         }),
@@ -170,6 +171,7 @@ describe("Security Hardening: Context War API Bounds & Contract", () => {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-forwarded-for": "10.0.0.3" },
         body: JSON.stringify({
+          case_id: "CASE-LONG-Q",
           question: "A".repeat(2001),
           documents: [docs[0]],
         }),
@@ -279,6 +281,57 @@ describe("Security Hardening: Context War API Bounds & Contract", () => {
       case_id: "VAL-ALIAS",
       decision: "eligible",
       evidence: ["P1", "S1"],
+    });
+  });
+
+  it("TEST 15: rejects missing, blank, and non-string case_id with HTTP 400 and trims valid case_id", async () => {
+    const baseDocs = [
+      { id: "D1", text: "Final policy: minimum CGPA 7.0." },
+      { id: "D2", text: "Official transcript: CGPA 7.5." },
+    ];
+
+    for (const [idx, badCaseId] of [undefined, "   ", 12345].entries()) {
+      const payload: Record<string, unknown> = {
+        question: "Does Demo qualify?",
+        documents: baseDocs,
+      };
+      if (badCaseId !== undefined) payload.case_id = badCaseId;
+
+      const req = new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": `10.0.2.${idx + 1}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const res = await contextWarPost(req);
+      expect(res.status).toBe(400);
+    }
+
+    const trimmedReq = new NextRequest("http://localhost:3002/api/context-war", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-forwarded-for": "10.0.2.99",
+      },
+      body: JSON.stringify({
+        case_id: "  TEST-15-TRIM  ",
+        question: "Does Demo qualify?",
+        documents: baseDocs,
+      }),
+    });
+    const trimmedRes = await contextWarPost(trimmedReq);
+    expect(trimmedRes.status).toBe(200);
+    const trimmedJson = (await trimmedRes.json()) as {
+      case_id: string;
+      decision: string;
+      evidence: string[];
+    };
+    expect(trimmedJson).toEqual({
+      case_id: "TEST-15-TRIM",
+      decision: "eligible",
+      evidence: ["D1", "D2"],
     });
   });
 });

@@ -172,17 +172,31 @@ function classifyDocument(
   }
 
   // 3. Draft / outdated policies
-  if (
+  const hasExplicitDraftMetadata =
     rawType === "draft_policy" ||
     rawType === "draft" ||
     rawAuth === "draft" ||
     rawStatus === "draft" ||
     rawStatus === "outdated" ||
-    rawStatus === "superseded" ||
-    /\b((?:draft|preliminary|proposed)(?:\s+(?:placement|drive|company|eligibility|campus|hr))?\s+policy|outdated draft|preliminary draft|superseded|deprecated|obsolete|old policy|previous version)\b/i.test(
+    rawStatus === "superseded";
+
+  const isFinalReplacingDraft =
+    !hasExplicitDraftMetadata &&
+    (/\b(?:final|official)(?:\s+(?:placement|drive|company|eligibility|campus|hr))?\s+policy\b/i.test(
       lower
     ) ||
-    /policy\s*\(draft\)|\(draft\)/i.test(lower)
+      /policy\s*\(final\)/i.test(lower)) &&
+    /(?:replaces|supersedes|overrides|instead of|in place of)\s+(?:the\s+)?(?:earlier\s+|previous\s+|old\s+)?draft\b/i.test(
+      lower
+    );
+
+  if (
+    !isFinalReplacingDraft &&
+    (hasExplicitDraftMetadata ||
+      /\b((?:draft|preliminary|proposed)(?:\s+(?:placement|drive|company|eligibility|campus|hr))?\s+policy|outdated draft|preliminary draft|superseded|deprecated|obsolete|old policy|previous version)\b/i.test(
+        lower
+      ) ||
+      /policy\s*\(draft\)|\(draft\)/i.test(lower))
   ) {
     const isOutdated =
       rawStatus === "outdated" ||
@@ -286,6 +300,28 @@ function extractCorrectionTargets(
   return Array.from(targets);
 }
 
+const NUMBER_WORD_MAP: Record<string, number> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+
+function parseCountToken(raw: string): number | null {
+  const lower = raw.trim().toLowerCase();
+  if (lower in NUMBER_WORD_MAP) return NUMBER_WORD_MAP[lower];
+  if (/^\d+$/.test(lower)) return parseInt(lower, 10);
+  return null;
+}
+
+const BACKLOG_COUNT_TOKEN = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)";
+
 function extractRequirements(
   docId: string,
   content: string,
@@ -345,18 +381,23 @@ function extractRequirements(
     });
   } else {
     const backlogMax = content.match(
-      /(?:at most|max(?:imum)?|<=|≤|up to)\s*(\d+)\s+(?:active\s+)?backlogs?/i
+      new RegExp(
+        `(?:at most|max(?:imum)?|<=|≤|up to)\\s*(${BACKLOG_COUNT_TOKEN})\\s+(?:active\\s+)?backlogs?`,
+        "i"
+      )
     );
     if (backlogMax && backlogMax[1]) {
-      const val = parseInt(backlogMax[1], 10);
-      reqs.push({
-        key: "active_backlogs",
-        label: `Active backlogs ≤ ${val}`,
-        operator: "<=",
-        value: val,
-        company,
-        sourceDocId: docId,
-      });
+      const val = parseCountToken(backlogMax[1]);
+      if (val !== null) {
+        reqs.push({
+          key: "active_backlogs",
+          label: `Active backlogs ≤ ${val}`,
+          operator: "<=",
+          value: val,
+          company,
+          sourceDocId: docId,
+        });
+      }
     }
   }
 
@@ -486,21 +527,29 @@ function extractFacts(
     });
   } else {
     const backlogNum = content.match(
-      /(?:has|with|showing|recorded|active|standing)?\s*(\d+)\s+(?:active|standing|current)?\s*(?:backlogs?|arrears?)/i
+      new RegExp(
+        `(?:has|with|showing|recorded|active|standing)?\\s*(${BACKLOG_COUNT_TOKEN})\\s+(?:active|standing|current)?\\s*(?:backlogs?|arrears?)`,
+        "i"
+      )
     );
     const backlogKeyVal = content.match(
-      /(?:active|standing|current)?\s*backlogs?\s*(?:is|are|:|=|count)?\s*(\d+)/i
+      new RegExp(
+        `(?:active|standing|current)?\\s*backlogs?\\s*(?:is|are|:|=|count)?\\s*(${BACKLOG_COUNT_TOKEN})`,
+        "i"
+      )
     );
     const m = backlogNum ?? backlogKeyVal;
     if (m && m[1]) {
-      const val = parseInt(m[1], 10);
-      facts.push({
-        key: "active_backlogs",
-        label: `Active backlogs: ${val}`,
-        value: val,
-        sourceDocId: docId,
-        isVerifiedOfficial,
-      });
+      const val = parseCountToken(m[1]);
+      if (val !== null) {
+        facts.push({
+          key: "active_backlogs",
+          label: `Active backlogs: ${val}`,
+          value: val,
+          sourceDocId: docId,
+          isVerifiedOfficial,
+        });
+      }
     }
   }
 

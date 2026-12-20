@@ -23,9 +23,16 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as Partial<ContextWarRequest>;
 
-    if (!body || typeof body !== "object") {
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json(
         { error: "Request body must be a JSON object." },
+        { status: 400 }
+      );
+    }
+
+    if (typeof body.case_id !== "string" || body.case_id.trim().length === 0) {
+      return NextResponse.json(
+        { error: "Missing or invalid 'case_id' field." },
         { status: 400 }
       );
     }
@@ -101,10 +108,7 @@ export async function POST(req: NextRequest) {
     }
 
     const request: ContextWarRequest = {
-      case_id:
-        typeof body.case_id === "string" && body.case_id.trim().length > 0
-          ? body.case_id.trim()
-          : "CASE_API",
+      case_id: body.case_id.trim(),
       question: body.question.trim(),
       documents: body.documents,
     };

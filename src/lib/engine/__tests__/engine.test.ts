@@ -469,4 +469,107 @@ describe("EvidenceIQ Decision & Evidence Engine", () => {
     });
     expect(json.evidence).not.toContain("D1");
   });
+
+  it("TEST 07: extracts English number words ('one active backlog', 'two active backlogs') and numeric digits", () => {
+    const oneWord = analyzeCase({
+      case_id: "TEST-07-ONE",
+      question: "Does Demo qualify?",
+      documents: [
+        {
+          id: "D1",
+          text: "Final policy: minimum CGPA 7.0 and zero active backlogs.",
+        },
+        { id: "D2", text: "Official university transcript: Demo CGPA 8.5." },
+        {
+          id: "D3",
+          text: "Official examination cell record: Demo has one active backlog.",
+        },
+      ],
+    });
+    expect(oneWord.response.decision).toBe("ineligible");
+    expect(oneWord.response.evidence).toEqual(["D1", "D3"]);
+
+    const twoWords = analyzeCase({
+      case_id: "TEST-07-TWO",
+      question: "Does Demo qualify?",
+      documents: [
+        {
+          id: "D1",
+          text: "Final policy: minimum CGPA 7.0 and at most one active backlog.",
+        },
+        { id: "D2", text: "Official university transcript: Demo CGPA 8.5." },
+        {
+          id: "D3",
+          text: "Official examination cell record: Demo has two active backlogs.",
+        },
+      ],
+    });
+    expect(twoWords.report.verifiedFacts.find((f) => f.key === "active_backlogs")?.value).toBe(2);
+    expect(twoWords.response.decision).toBe("ineligible");
+    expect(twoWords.response.evidence).toEqual(["D1", "D3"]);
+
+    const numeric = analyzeCase({
+      case_id: "TEST-07-NUM",
+      question: "Does Demo qualify?",
+      documents: [
+        {
+          id: "D1",
+          text: "Final policy: minimum CGPA 7.0 and zero active backlogs.",
+        },
+        { id: "D2", text: "Official university transcript: Demo CGPA 8.5." },
+        {
+          id: "D3",
+          text: "Official examination cell record: Demo has 1 active backlog.",
+        },
+      ],
+    });
+    expect(numeric.response.decision).toBe("ineligible");
+    expect(numeric.response.evidence).toEqual(["D1", "D3"]);
+  });
+
+  it("LOCAL-04: final placement policy mentioning 'replaces the draft policy' is not misclassified as draft", async () => {
+    const { NextRequest } = await import("next/server");
+    const { POST } = await import("@/app/api/context-war/route");
+
+    const res = await POST(
+      new NextRequest("http://localhost:3002/api/context-war", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          case_id: "LOCAL-04",
+          question: "Does Demo qualify?",
+          documents: [
+            {
+              id: "D1",
+              text: "Draft placement policy: minimum CGPA 8.0.",
+            },
+            {
+              id: "D2",
+              text: "Final placement policy: minimum CGPA 7.0 and zero active backlogs. This replaces the draft policy.",
+            },
+            {
+              id: "D3",
+              text: "Official transcript: student CGPA is 7.5.",
+            },
+            {
+              id: "D4",
+              text: "Official examination cell record: zero active backlogs.",
+            },
+          ],
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      case_id: string;
+      decision: string;
+      evidence: string[];
+    };
+    expect(json).toEqual({
+      case_id: "LOCAL-04",
+      decision: "eligible",
+      evidence: ["D2", "D3", "D4"],
+    });
+    expect(json.evidence).not.toContain("D1");
+  });
 });
